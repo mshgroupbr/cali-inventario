@@ -4300,7 +4300,7 @@ function buildList(){
   
   // Build category map
   _cats={};
-  visibleProducts().forEach(p=>{if(!_cats[p.cat])_cats[p.cat]=[];_cats[p.cat].push(p);});
+  visibleProducts().filter(p=>!submitted||saved[p.cod]!=null||(typeof savedPorc!=='undefined'&&savedPorc[p.cod]!=null)).forEach(p=>{if(!_cats[p.cat])_cats[p.cat]=[];_cats[p.cat].push(p);});
   _catKeys=Object.keys(_cats).sort();
   
   // Render async to avoid freezing UI
