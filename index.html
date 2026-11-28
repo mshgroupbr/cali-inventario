@@ -6584,5 +6584,346 @@ async function etZerar(){
 }
 
 </script>
+<script>
+/* ===== BAR → ALLFOOD (conversão da contagem do bar) ===== */
+(function(){
+var BA={sup:null,inf:null,mapa:{},mapaOn:false,res:null,gestor:false};
+var REF_ML={2135:5000};
+var PIN_OK=['000813','2202'];
+function bn(s){return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
+function bkey(s){return bn(s).replace(/ /g,'_');}
+function num(v){
+  if(v==null||v==='')return 0;
+  if(typeof v==='number')return v;
+  var s=String(v).trim().replace(/\s/g,'');
+  var pct=s.indexOf('%')>=0; s=s.replace('%','');
+  if(/,/.test(s)&&/\./.test(s))s=s.replace(/\./g,'').replace(',','.');
+  else s=s.replace(',','.');
+  var n=parseFloat(s); if(isNaN(n))return 0;
+  return pct?n/100:n;
+}
+function numMilhar(v){
+  if(typeof v==='number')return v;
+  var s=String(v||'').trim();
+  if(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s))s=s.replace(/\./g,'').replace(',','.');
+  else s=s.replace(',','.');
+  var n=parseFloat(s);return isNaN(n)?0:n;
+}
+function normPct(v){
+  var n=num(v);
+  if(typeof v==='string'&&v.indexOf('%')>=0)return n;
+  return n>1?n/100:n;
+}
+function parseData(v){
+  var s=String(v==null?'':v).trim(),m;
+  if((m=s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/)))return m[3]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2);
+  if((m=s.match(/(\d{4})-(\d{2})-(\d{2})/)))return m[1]+'-'+m[2]+'-'+m[3];
+  if(/^\d{5}$/.test(s)){var d=new Date(Date.UTC(1899,11,30)+parseInt(s,10)*864e5);return d.toISOString().slice(0,10);}
+  return '';
+}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function r1(x){return Math.round(x*10+1e-9)/10;}
+function fmt(n,d){return Number(n).toLocaleString('pt-BR',{minimumFractionDigits:d||0,maximumFractionDigits:d==null?1:d});}
+function findSheet(wb,nome){
+  var n=wb.SheetNames.filter(function(x){return bn(x)===nome;})[0]||wb.SheetNames.filter(function(x){return bn(x).indexOf(nome)===0;})[0];
+  return n?wb.Sheets[n]:null;
+}
+function pisoDe(txt){
+  var t=bn(txt);
+  if(/superior/.test(t))return 'sup';
+  if(/inferior/.test(t))return 'inf';
+  return '';
+}
+function lerWorkbook(wb,nomeArq){
+  var shP=findSheet(wb,'produtos');
+  if(!shP)throw new Error('Aba "Produtos" não encontrada em '+nomeArq);
+  var shR=findSheet(wb,'resumo');
+  var resumo={};
+  if(shR){
+    var rr=XLSX.utils.sheet_to_json(shR,{header:1,raw:false,defval:''});
+    rr.forEach(function(r){
+      for(var c=0;c<r.length-1;c++){
+        var k=bn(r[c]); if(!k)continue;
+        var v=null;
+        for(var d=c+1;d<r.length;d++){if(String(r[d]).trim()!==''){v=r[d];break;}}
+        if(v==null)continue;
+        if(k==='local'&&!resumo.local)resumo.local=String(v).trim();
+        else if(k==='data'&&!resumo.data)resumo.data=parseData(v);
+        else if((k==='volume em ml'||k==='total ml'||k==='volume ml'||k==='volume total em ml')&&resumo.ml==null)resumo.ml=numMilhar(v);
+      }
+    });
+  }
+  var pr=XLSX.utils.sheet_to_json(shP,{header:1,raw:true,defval:''});
+  var hi=-1;
+  for(var i=0;i<pr.length;i++){
+    var hs=pr[i].map(bn);
+    if(hs.indexOf('produto')>=0&&hs.indexOf('controle')>=0){hi=i;break;}
+  }
+  if(hi<0)throw new Error('Cabeçalho (Produto/Controle) não encontrado na aba Produtos de '+nomeArq);
+  var H=pr[hi].map(bn);
+  function col(n){return H.indexOf(n);}
+  var C={p:col('produto'),cat:col('categoria'),loc:col('local'),ctl:col('controle'),mlg:col('ml por garrafa'),fech:col('fechadas'),pct:col('aberta'),mla:col('ml abertos'),un:col('unidades'),tot:col('total ml')};
+  var linhas=[];
+  for(var j=hi+1;j<pr.length;j++){
+    var r=pr[j];
+    var nome=C.p>=0?String(r[C.p]).trim():'';
+    if(!nome)continue;
+    var ctl=bn(C.ctl>=0?r[C.ctl]:'');
+    var controle=ctl.indexOf('unid')>=0?'UNIDADES':'ML';
+    var mlpg=C.mlg>=0?num(r[C.mlg]):0;
+    var fech=C.fech>=0?num(r[C.fech]):0;
+    var pct=C.pct>=0?normPct(r[C.pct]):0;
+    var un=C.un>=0?num(r[C.un]):0;
+    var tot=C.tot>=0?num(r[C.tot]):0;
+    var cat=C.cat>=0?String(r[C.cat]).trim():'';
+    var chopp=/chopp/.test(bn(nome)+' '+bn(cat));
+    var calc=fech*mlpg+pct*mlpg;
+    var aviso='';
+    if(controle==='ML'&&!chopp&&tot>0&&Math.abs(tot-calc)>1)aviso='Total ML do arquivo ('+fmt(tot,0)+') difere de fechadas × garrafa + abertos ('+fmt(calc,0)+')';
+    linhas.push({produto:nome,categoria:cat,local:C.loc>=0?String(r[C.loc]).trim():'',controle:controle,chopp:chopp,mlpg:mlpg,fech:fech,pct:pct,un:un,totFile:controle==='ML'?(tot>0?tot:calc):0,aviso:aviso});
+  }
+  var local=resumo.local||(linhas[0]&&linhas[0].local)||'';
+  return {nomeArq:nomeArq,local:local,piso:pisoDe(local),data:resumo.data||'',resumoMl:resumo.ml,linhas:linhas};
+}
+async function lerArquivo(file){
+  var buf=await file.arrayBuffer();
+  var wb=XLSX.read(buf,{type:'array'});
+  return lerWorkbook(wb,file.name);
+}
+function catalogo(cod){
+  var p=null;
+  try{if(typeof PRODUCTS!=='undefined')p=PRODUCTS.find(function(x){return String(x.cod)===String(cod);});}catch(e){}
+  var meta=null;
+  try{if(typeof ALLFOOD_META!=='undefined')meta=ALLFOOD_META[cod]||ALLFOOD_META[String(cod)];}catch(e){}
+  return {desc:p?p.desc:'',classe:meta&&meta[0]?meta[0]:'',sub:meta&&meta[1]?meta[1]:'',tem:!!p};
+}
+function converter(arqs,mapa){
+  var acc={},pend={},aud=[],avisos=[],volMap=0,volPend=0,volArq=0;
+  arqs.forEach(function(a){
+    a.linhas.forEach(function(l){
+      if(l.controle==='ML')volArq+=l.totFile;
+      if(l.aviso)avisos.push(a.local+' · '+l.produto+': '+l.aviso);
+      var m=mapa[bkey(l.produto)];
+      var vol=l.controle==='UNIDADES'?l.un:(l.chopp?(l.fech+l.pct):(l.totFile));
+      var unidadeBase=(l.controle==='UNIDADES'||l.chopp);
+      if(!m||!parseInt(m.cod_allfood,10)){
+        var k=bkey(l.produto);
+        var q=unidadeBase?vol:(l.mlpg>0?vol/l.mlpg:0);
+        var P=pend[k]||(pend[k]={produto:l.produto,categoria:l.categoria,controle:l.controle,mlpg:l.mlpg,chopp:l.chopp,qtd:0,pisos:[]});
+        P.qtd+=q;P.pisos.push(a.piso==='sup'?'Superior':'Inferior');
+        if(l.controle==='ML')volPend+=l.totFile;
+        aud.push({piso:a.piso==='sup'?'Superior':'Inferior',produto:l.produto,cod:'',controle:l.controle,mlpg:l.mlpg,fech:l.fech,pct:l.pct,un:l.un,tot:l.totFile,contrib:vol,unidade:unidadeBase?'un':'ml',obs:'SEM CÓDIGO (pendência)'});
+        return;
+      }
+      var cod=parseInt(m.cod_allfood,10);
+      var A=acc[cod]||(acc[cod]={cod:cod,vml:0,un:0,sizes:{},mapaRef:0,prods:[],m:m});
+      if(unidadeBase)A.un+=vol;else{A.vml+=vol;volMap+=l.totFile;}
+      if(l.controle==='ML'&&unidadeBase)volMap+=l.totFile;
+      var sz=parseFloat(m.ml_por_garrafa)||l.mlpg||0;
+      if(!unidadeBase&&sz>0)A.sizes[sz]=(A.sizes[sz]||0)+1;
+      if(m.ref_ml)A.mapaRef=parseFloat(m.ref_ml);
+      if(A.prods.indexOf(l.produto)<0)A.prods.push(l.produto);
+      aud.push({piso:a.piso==='sup'?'Superior':'Inferior',produto:l.produto,cod:cod,controle:l.controle,mlpg:l.mlpg,fech:l.fech,pct:l.pct,un:l.un,tot:l.totFile,contrib:vol,unidade:unidadeBase?'un':'ml',obs:l.chopp?'Chopp: barris fechados + fração aberta':''});
+    });
+  });
+  var linhasOut=[];
+  Object.keys(acc).forEach(function(k){
+    var A=acc[k],ref=REF_ML[A.cod]||A.mapaRef||0;
+    if(!ref){
+      var best=0,bc=-1;
+      Object.keys(A.sizes).forEach(function(s){var c=A.sizes[s];if(c>bc||(c===bc&&parseFloat(s)>best)){bc=c;best=parseFloat(s);}});
+      ref=best;
+    }
+    var q=A.un+(A.vml>0?(ref>0?A.vml/ref:0):0);
+    var cat=catalogo(A.cod),m=A.m;
+    linhasOut.push({cod:A.cod,desc:cat.desc||m.descricao_allfood||A.prods.join(' + '),un:'UN',classe:cat.classe||m.classe||'',sub:cat.sub||m.sub_classe||'',qtd:r1(q),ref:ref,vml:A.vml,unid:A.un,prods:A.prods,assumida:!!m.descricao_assumida,foraCat:!cat.tem});
+  });
+  linhasOut.sort(function(a,b){return (a.classe||'').localeCompare(b.classe||'','pt-BR')||(a.sub||'').localeCompare(b.sub||'','pt-BR')||(a.desc||'').localeCompare(b.desc||'','pt-BR');});
+  var cods={},dup=0;linhasOut.forEach(function(l){if(cods[l.cod])dup++;cods[l.cod]=1;});
+  var pendList=Object.keys(pend).map(function(k){var p=pend[k];p.qtd=r1(p.qtd);p.key=k;return p;});
+  return {linhas:linhasOut,pend:pendList,aud:aud,avisos:avisos,volMap:volMap,volPend:volPend,volArq:volArq,dup:dup};
+}
+function ligarMapa(){
+  if(BA.mapaOn)return; BA.mapaOn=true;
+  db.ref('/allfood_bar_mapa').on('value',function(s){
+    BA.mapa=s.val()||{};
+    var n=Object.keys(BA.mapa).length;
+    var el=document.getElementById('ba-mapa-n'); if(el)el.textContent=n+' produtos mapeados';
+    if(BA.sup&&BA.inf)processar();
+  });
+}
+function gestorOk(){
+  if(BA.gestor)return true;
+  var p=prompt('Senha gerencial para alterar o mapa de códigos:');
+  if(p&&PIN_OK.indexOf(p.trim())>=0){BA.gestor=true;return true;}
+  if(p!=null)showToast('❌ Senha incorreta');
+  return false;
+}
+function html(){
+  return '<div id="screen-barallfood" class="screen"><div class="admin-wrap">'+
+  '<h2>🍸 Conversão do Bar → Allfood</h2>'+
+  '<p>Suba a planilha do <b>Bar Superior</b> e a do <b>Bar Inferior</b>. O app soma os dois pisos e gera o gabarito para subir no Allfood.</p>'+
+  '<div class="card"><div class="card-title">📂 Planilhas de contagem</div>'+
+  '<div class="fld"><label>Bar Superior</label><input type="file" accept=".xlsx,.xls" onchange="baUp(\'sup\',this)"><div id="ba-st-sup" style="font-size:12px;margin-top:4px"></div></div>'+
+  '<div class="fld" style="margin-top:12px"><label>Bar Inferior</label><input type="file" accept=".xlsx,.xls" onchange="baUp(\'inf\',this)"><div id="ba-st-inf" style="font-size:12px;margin-top:4px"></div></div>'+
+  '</div>'+
+  '<div id="ba-msgs"></div><div id="ba-res"></div>'+
+  '<div class="card"><div class="card-title">🔑 Mapa de códigos</div>'+
+  '<p style="font-size:12px;color:var(--muted);margin-bottom:8px"><span id="ba-mapa-n">...</span>. Só o gestor altera o mapa.</p>'+
+  '<label class="btn-out" style="display:inline-block;width:auto;padding:9px 14px;cursor:pointer">📥 Importar mapa (JSON)<input type="file" accept=".json,application/json" style="display:none" onchange="baImportMapa(this)"></label>'+
+  '</div>'+
+  '<div style="margin-top:16px"><button class="btn-out" style="width:auto;padding:9px 18px" onclick="showScreen(\'login\')">← Voltar</button></div>'+
+  '</div></div>';
+}
+function statusArq(k){
+  var a=BA[k],el=document.getElementById('ba-st-'+k);if(!el)return;
+  if(!a){el.innerHTML='';return;}
+  el.innerHTML='✅ '+esc(a.nomeArq)+' · '+esc(a.local||'?')+' · '+(a.data?a.data.split('-').reverse().join('/'):'sem data')+' · '+a.linhas.length+' produtos';
+}
+async function up(k,input){
+  var f=input.files[0];if(!f)return;
+  var msgs=document.getElementById('ba-msgs');
+  try{
+    ligarMapa();
+    var a=await lerArquivo(f);
+    if(a.piso&&a.piso!==k){
+      input.value='';BA[k]=null;statusArq(k);
+      msgs.innerHTML='<div class="card" style="border-left:4px solid #e05252">❌ O arquivo "'+esc(f.name)+'" é do <b>'+esc(a.local)+'</b>, mas foi enviado no campo do Bar '+(k==='sup'?'Superior':'Inferior')+'.</div>';
+      return;
+    }
+    if(!a.piso){
+      msgs.innerHTML='<div class="card" style="border-left:4px solid #e0a052">⚠️ Não consegui identificar o Local do arquivo (esperado BAR SUPERIOR ou BAR INFERIOR). Seguindo como Bar '+(k==='sup'?'Superior':'Inferior')+'.</div>';
+    }else msgs.innerHTML='';
+    a.piso=k;BA[k]=a;statusArq(k);
+    if(BA.sup&&BA.inf)processar();
+    else document.getElementById('ba-res').innerHTML='<p style="font-size:13px;color:var(--muted)">Aguardando a planilha do outro piso...</p>';
+  }catch(e){
+    console.error(e);input.value='';
+    msgs.innerHTML='<div class="card" style="border-left:4px solid #e05252">❌ Erro ao ler "'+esc(f.name)+'": '+esc(e.message)+'</div>';
+  }
+}
+function processar(){
+  var msgs=document.getElementById('ba-msgs'),aviso='';
+  if(BA.sup.data&&BA.inf.data&&BA.sup.data!==BA.inf.data){
+    aviso+='<div class="card" style="border-left:4px solid #e0a052">⚠️ As datas são diferentes: Superior '+BA.sup.data.split('-').reverse().join('/')+' · Inferior '+BA.inf.data.split('-').reverse().join('/')+'. Confira antes de subir.</div>';
+  }
+  var res=converter([BA.sup,BA.inf],BA.mapa);
+  BA.res=res;
+  [BA.sup,BA.inf].filter(function(a){return a.resumoMl!=null;}).forEach(function(a){
+    var s=a.linhas.reduce(function(t,l){return t+(l.controle==='ML'?l.totFile:0);},0);
+    if(Math.abs(s-a.resumoMl)>1)aviso+='<div class="card" style="border-left:4px solid #e0a052">⚠️ '+esc(a.local)+': soma dos produtos ('+fmt(s,0)+' ml) difere do total da aba Resumo ('+fmt(a.resumoMl,0)+' ml).</div>';
+  });
+  if(res.dup)aviso+='<div class="card" style="border-left:4px solid #e05252">❌ Há códigos duplicados no gabarito ('+res.dup+').</div>';
+  if(res.avisos.length)aviso+='<div class="card" style="border-left:4px solid #e0a052"><b>Avisos de linha</b><br>'+res.avisos.slice(0,8).map(esc).join('<br>')+(res.avisos.length>8?'<br>... +'+(res.avisos.length-8):'')+'</div>';
+  msgs.innerHTML=aviso;
+  desenhar(res);
+}
+function desenhar(res){
+  var data=(BA.sup.data||BA.inf.data||'').split('-').reverse().join('/');
+  var h='<div class="card"><div class="card-title">✅ Gabarito pronto'+(data?' · '+data:'')+'</div>'+
+   '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">'+
+   '<div class="card" style="flex:1;min-width:110px;text-align:center"><div style="font-size:22px;font-weight:800">'+res.linhas.length+'</div><div style="font-size:11px">códigos únicos</div></div>'+
+   '<div class="card" style="flex:1;min-width:110px;text-align:center"><div style="font-size:22px;font-weight:800;color:'+(res.pend.length?'#e05252':'#2e7d32')+'">'+res.pend.length+'</div><div style="font-size:11px">pendências</div></div>'+
+   '<div class="card" style="flex:1;min-width:110px;text-align:center"><div style="font-size:22px;font-weight:800">'+fmt(res.volArq,0)+'</div><div style="font-size:11px">ml nos 2 arquivos</div></div></div>'+
+   '<p style="font-size:12px;color:var(--muted)">Conferência de volume: '+fmt(res.volMap,0)+' ml com código + '+fmt(res.volPend,0)+' ml em pendência = '+fmt(res.volMap+res.volPend,0)+' ml '+(Math.abs(res.volMap+res.volPend-res.volArq)<1?'✅ bate com os arquivos':'⚠️ não bate com os arquivos')+'.</p>'+
+   '<div class="admin-acts" style="margin-top:8px">'+
+   '<button class="btn-exp" onclick="baDownload(false)">📊 Gabarito completo (com pendências e auditoria)</button>'+
+   '<button class="btn-exp ghost" onclick="baDownload(true)">⬆️ Só a aba Allfood (para subir)</button></div></div>';
+  if(res.pend.length){
+    h+='<div class="card" style="border-left:4px solid #e05252"><div class="card-title">❓ Pendências — itens sem código</div>'+
+    '<p style="font-size:12px;color:var(--muted);margin-bottom:8px">Não entram no gabarito até o gestor informar o código. O código fica salvo para as próximas contagens.</p>';
+    res.pend.forEach(function(p,i){
+      h+='<div style="display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--areia-med)"><div style="flex:1;font-size:13px"><b>'+esc(p.produto)+'</b><br><span style="font-size:11px;color:var(--muted)">'+esc(p.categoria)+' · '+fmt(p.qtd,1)+(p.controle==='UNIDADES'||p.chopp?' un':' garrafas')+' · '+esc(p.pisos.join(' + '))+'</span></div>'+
+      '<input type="number" id="ba-cod-'+i+'" placeholder="Código" style="width:96px;padding:8px;border:1px solid var(--areia-med);border-radius:8px">'+
+      '<button class="btn-out" style="width:auto;padding:8px 12px" onclick="baSalvarCod('+i+')">Salvar</button></div>';
+    });
+    h+='</div>';
+  }
+  h+='<div class="card"><div class="card-title">📋 Prévia do gabarito</div><div style="max-height:360px;overflow:auto"><table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left"><th>COD</th><th>Descrição</th><th style="text-align:right">Qtd</th></tr>'+
+   res.linhas.map(function(l){return '<tr style="border-top:1px solid var(--areia-med)"><td>'+l.cod+'</td><td>'+esc(l.desc)+(l.prods.length>1?' <span style="color:var(--muted)">('+esc(l.prods.join(' + '))+')</span>':'')+(l.assumida||l.foraCat?' <span title="Conferir descrição/classe no Allfood">⚠️</span>':'')+'</td><td style="text-align:right;font-weight:700">'+fmt(l.qtd,1)+'</td></tr>';}).join('')+
+   '</table></div></div>';
+  document.getElementById('ba-res').innerHTML=h;
+}
+async function salvarCod(i){
+  var p=BA.res&&BA.res.pend[i];if(!p)return;
+  var v=parseInt((document.getElementById('ba-cod-'+i)||{}).value,10);
+  if(!v||v<1){showToast('Informe o código (número)');return;}
+  if(!gestorOk())return;
+  var cat=catalogo(v),desc=cat.desc;
+  if(!cat.tem){
+    desc=prompt('O código '+v+' não está no catálogo do app. Descrição no Allfood (opcional):','')||'';
+    if(!confirm('Gravar '+p.produto+' → código '+v+'?'))return;
+  }
+  var e={produto_contagem:p.produto,categoria_app:p.categoria,controle:p.controle,ml_por_garrafa:p.mlpg||0,cod_allfood:v,descricao_allfood:desc,classe:cat.classe,sub_classe:cat.sub,descricao_assumida:!cat.tem};
+  try{await db.ref('/allfood_bar_mapa/'+bkey(p.produto)).set(e);showToast('✅ Código salvo no mapa');}
+  catch(err){showToast('❌ Erro ao salvar: '+err.message,5000);}
+}
+async function importMapa(input){
+  var f=input.files[0];if(!f)return;input.value='';
+  if(!gestorOk())return;
+  try{
+    var j=JSON.parse(await f.text());
+    var arr=Array.isArray(j)?j:(j.itens||j.items||j.produtos||j.mapa||Object.keys(j).map(function(k){var o=j[k];if(o&&typeof o==='object'&&!o.produto_contagem)o.produto_contagem=k;return o;}));
+    var upd={},n=0;
+    arr.forEach(function(o){
+      if(!o||!o.produto_contagem||!parseInt(o.cod_allfood,10))return;
+      upd[bkey(o.produto_contagem)]={produto_contagem:String(o.produto_contagem),categoria_app:o.categoria_app||'',controle:o.controle||'ML',ml_por_garrafa:parseFloat(o.ml_por_garrafa)||0,cod_allfood:parseInt(o.cod_allfood,10),descricao_allfood:o.descricao_allfood||'',classe:o.classe||'',sub_classe:o.sub_classe||'',descricao_assumida:!!o.descricao_assumida};
+      n++;
+    });
+    if(!n){showToast('❌ Nenhum produto com código no arquivo',5000);return;}
+    if(!confirm('Importar '+n+' produtos para o mapa? Itens com o mesmo nome serão atualizados.'))return;
+    await db.ref('/allfood_bar_mapa').update(upd);
+    showToast('✅ '+n+' produtos importados no mapa',4000);
+  }catch(e){showToast('❌ JSON inválido: '+e.message,5000);}
+}
+function montarWB(res,soAllfood){
+  var d=new Date(),dt=d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR');
+  var A=[['Relatório:','Lista para contagem','','','',''],['Emissão:',dt,'','','',''],['Empresa:','CALI CRAVINGS BAR E GRILL','','','',''],['Filial:','','','','',''],['Classe:','TODAS','','','',''],['Sub-Classe:','TODAS','','','',''],['','','','','',''],['','','','','',''],['','','','','',''],['COD','DESCRIÇÃO','UN','CLASSE','SUB CLASSE','QUANTIDADE']];
+  res.linhas.forEach(function(l){A.push([l.cod,l.desc,'UN',l.classe,l.sub,l.qtd]);});
+  var wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(A);
+  ws['!cols']=[{wch:10},{wch:48},{wch:6},{wch:22},{wch:24},{wch:12}];
+  for(var r=10;r<A.length;r++){var a=ws[XLSX.utils.encode_cell({r:r,c:5})];if(a){a.t='n';a.z='0.0';}}
+  XLSX.utils.book_append_sheet(wb,ws,'Allfood');
+  if(!soAllfood){
+    var P=[['PRODUTO','PISO(S)','CATEGORIA','QTD CONVERTIDA','UNIDADE','CÓDIGO (preencher)']];
+    res.pend.forEach(function(p){P.push([p.produto,p.pisos.join(' + '),p.categoria,p.qtd,p.controle==='UNIDADES'||p.chopp?'un':'garrafas','']);});
+    var wp=XLSX.utils.aoa_to_sheet(P);wp['!cols']=[{wch:40},{wch:20},{wch:22},{wch:14},{wch:10},{wch:18}];
+    XLSX.utils.book_append_sheet(wb,wp,'Pendências (revisar)');
+    var U=[['PISO','PRODUTO','COD','CONTROLE','ML/GARRAFA','FECHADAS','% ABERTA','UNIDADES','TOTAL ML (arquivo)','CONTRIBUIÇÃO','UN. CONTRIB.','OBS']];
+    res.aud.forEach(function(x){U.push([x.piso,x.produto,x.cod,x.controle,x.mlpg,x.fech,x.pct,x.un,x.tot,x.contrib,x.unidade,x.obs]);});
+    U.push([]);U.push(['CÓDIGO','DESCRIÇÃO','QTD FINAL','TAMANHO REF. (ml)','VOLUME ML SOMADO','UNIDADES SOMADAS','PRODUTOS']);
+    res.linhas.forEach(function(l){U.push([l.cod,l.desc,l.qtd,l.ref,l.vml,l.unid,l.prods.join(' + ')]);});
+    var wu=XLSX.utils.aoa_to_sheet(U);wu['!cols']=[{wch:11},{wch:36},{wch:8},{wch:12},{wch:12},{wch:10},{wch:10},{wch:10},{wch:16},{wch:14},{wch:12},{wch:34}];
+    XLSX.utils.book_append_sheet(wb,wu,'Auditoria (não subir)');
+  }
+  return wb;
+}
+function download(soAllfood){
+  if(!BA.res){showToast('Suba as duas planilhas primeiro');return;}
+  var dt=(BA.sup.data||BA.inf.data||'').split('-');
+  var dm=dt.length===3?dt[2]+'-'+dt[1]:'';
+  var nome='Gabarito_Upload_Allfood_Bar_'+dm+(soAllfood?'_so-Allfood':'')+'.xlsx';
+  XLSX.writeFile(montarWB(BA.res,soAllfood),nome);
+  showToast('✅ '+nome+' baixado',3500);
+}
+function abrir(){
+  ligarMapa();
+  showScreen('barallfood');
+}
+function sync(){
+  var b=document.getElementById('btn-bar-allfood');if(!b)return;
+  var cali=false;try{cali=getUnidadeAtual()==='Cali Cravings';}catch(e){}
+  b.style.display=cali?'':'none';
+}
+function iniciar(){
+  document.body.insertAdjacentHTML('beforeend',html());
+  var ref=document.querySelector('#login-form-area button[onclick*="confirmGerencial"]');
+  if(ref)ref.insertAdjacentHTML('afterend','<button class="btn-ver-cont" id="btn-bar-allfood" style="display:none" onclick="abrirBarAllfood()">&#127864; Conversão Bar → Allfood</button>');
+  sync();setInterval(sync,1500);
+}
+window.abrirBarAllfood=abrir;window.baUp=up;window.baDownload=download;window.baSalvarCod=salvarCod;window.baImportMapa=importMapa;
+if(typeof document!=='undefined')iniciar();
+})();
+</script>
 </body>
 </html>
