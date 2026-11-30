@@ -6588,6 +6588,11 @@ async function etZerar(){
 /* ===== BAR → ALLFOOD (conversão da contagem do bar) ===== */
 (function(){
 var BA={sup:null,inf:null,mapa:{},mapaOn:false,res:null,gestor:false};
+function isTx(){try{return getUnidadeAtual()==='Texas Country Bar';}catch(e){return false;}}
+function mapaPath(){return isTx()?'/allfood_bar_mapa_texas':'/allfood_bar_mapa';}
+function prontos(){return isTx()?!!BA.sup:!!(BA.sup&&BA.inf);}
+function arqs(){return isTx()?[BA.sup]:[BA.sup,BA.inf];}
+function rotulo(a){return isTx()?'Texas':(a.piso==='sup'?'Superior':'Inferior');}
 var REF_ML={2135:5000};
 var PIN_OK=['000813','2202'];
 function bn(s){return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
@@ -6710,9 +6715,9 @@ function converter(arqs,mapa){
         var k=bkey(l.produto);
         var q=unidadeBase?vol:(l.mlpg>0?vol/l.mlpg:0);
         var P=pend[k]||(pend[k]={produto:l.produto,categoria:l.categoria,controle:l.controle,mlpg:l.mlpg,chopp:l.chopp,qtd:0,pisos:[]});
-        P.qtd+=q;P.pisos.push(a.piso==='sup'?'Superior':'Inferior');
+        P.qtd+=q;P.pisos.push(rotulo(a));
         if(l.controle==='ML')volPend+=l.totFile;
-        aud.push({piso:a.piso==='sup'?'Superior':'Inferior',produto:l.produto,cod:'',controle:l.controle,mlpg:l.mlpg,fech:l.fech,pct:l.pct,un:l.un,tot:l.totFile,contrib:vol,unidade:unidadeBase?'un':'ml',obs:'SEM CÓDIGO (pendência)'});
+        aud.push({piso:rotulo(a),produto:l.produto,cod:'',controle:l.controle,mlpg:l.mlpg,fech:l.fech,pct:l.pct,un:l.un,tot:l.totFile,contrib:vol,unidade:unidadeBase?'un':'ml',obs:'SEM CÓDIGO (pendência)'});
         return;
       }
       var cod=parseInt(m.cod_allfood,10);
@@ -6723,7 +6728,7 @@ function converter(arqs,mapa){
       if(!unidadeBase&&sz>0)A.sizes[sz]=(A.sizes[sz]||0)+1;
       if(m.ref_ml)A.mapaRef=parseFloat(m.ref_ml);
       if(A.prods.indexOf(l.produto)<0)A.prods.push(l.produto);
-      aud.push({piso:a.piso==='sup'?'Superior':'Inferior',produto:l.produto,cod:cod,controle:l.controle,mlpg:l.mlpg,fech:l.fech,pct:l.pct,un:l.un,tot:l.totFile,contrib:vol,unidade:unidadeBase?'un':'ml',obs:l.chopp?'Chopp: barris fechados + fração aberta':''});
+      aud.push({piso:rotulo(a),produto:l.produto,cod:cod,controle:l.controle,mlpg:l.mlpg,fech:l.fech,pct:l.pct,un:l.un,tot:l.totFile,contrib:vol,unidade:unidadeBase?'un':'ml',obs:l.chopp?'Chopp: barris fechados + fração aberta':''});
     });
   });
   var linhasOut=[];
@@ -6743,13 +6748,17 @@ function converter(arqs,mapa){
   var pendList=Object.keys(pend).map(function(k){var p=pend[k];p.qtd=r1(p.qtd);p.key=k;return p;});
   return {linhas:linhasOut,pend:pendList,aud:aud,avisos:avisos,volMap:volMap,volPend:volPend,volArq:volArq,dup:dup};
 }
+function resetUI(){['ba-st-sup','ba-st-inf','ba-msgs','ba-res'].forEach(function(i){var e=document.getElementById(i);if(e)e.innerHTML='';});}
 function ligarMapa(){
-  if(BA.mapaOn)return; BA.mapaOn=true;
-  db.ref('/allfood_bar_mapa').on('value',function(s){
+  var path=mapaPath();
+  if(BA.mapaOn===path)return;
+  if(BA.mapaOn){try{db.ref(BA.mapaOn).off();}catch(e){}}
+  BA.mapaOn=path;BA.mapa={};BA.sup=null;BA.inf=null;BA.res=null;resetUI();
+  db.ref(path).on('value',function(s){
     BA.mapa=s.val()||{};
     var n=Object.keys(BA.mapa).length;
     var el=document.getElementById('ba-mapa-n'); if(el)el.textContent=n+' produtos mapeados';
-    if(BA.sup&&BA.inf)processar();
+    if(prontos())processar();
   });
 }
 function gestorOk(){
@@ -6762,10 +6771,10 @@ function gestorOk(){
 function html(){
   return '<div id="screen-barallfood" class="screen"><div class="admin-wrap">'+
   '<h2>🍸 Conversão do Bar → Allfood</h2>'+
-  '<p>Suba a planilha do <b>Bar Superior</b> e a do <b>Bar Inferior</b>. O app soma os dois pisos e gera o gabarito para subir no Allfood.</p>'+
+  '<p id="ba-intro">Suba a planilha do <b>Bar Superior</b> e a do <b>Bar Inferior</b>. O app soma os dois pisos e gera o gabarito para subir no Allfood.</p>'+
   '<div class="card"><div class="card-title">📂 Planilhas de contagem</div>'+
-  '<div class="fld"><label>Bar Superior</label><input type="file" accept=".xlsx,.xls" onchange="baUp(\'sup\',this)"><div id="ba-st-sup" style="font-size:12px;margin-top:4px"></div></div>'+
-  '<div class="fld" style="margin-top:12px"><label>Bar Inferior</label><input type="file" accept=".xlsx,.xls" onchange="baUp(\'inf\',this)"><div id="ba-st-inf" style="font-size:12px;margin-top:4px"></div></div>'+
+  '<div class="fld"><label id="ba-lbl-sup">Bar Superior</label><input type="file" accept=".xlsx,.xls" onchange="baUp(\'sup\',this)"><div id="ba-st-sup" style="font-size:12px;margin-top:4px"></div></div>'+
+  '<div class="fld" id="ba-fld-inf" style="margin-top:12px"><label>Bar Inferior</label><input type="file" accept=".xlsx,.xls" onchange="baUp(\'inf\',this)"><div id="ba-st-inf" style="font-size:12px;margin-top:4px"></div></div>'+
   '</div>'+
   '<div id="ba-msgs"></div><div id="ba-res"></div>'+
   '<div class="card"><div class="card-title">🔑 Mapa de códigos</div>'+
@@ -6786,16 +6795,16 @@ async function up(k,input){
   try{
     ligarMapa();
     var a=await lerArquivo(f);
-    if(a.piso&&a.piso!==k){
+    if(!isTx()&&a.piso&&a.piso!==k){
       input.value='';BA[k]=null;statusArq(k);
       msgs.innerHTML='<div class="card" style="border-left:4px solid #e05252">❌ O arquivo "'+esc(f.name)+'" é do <b>'+esc(a.local)+'</b>, mas foi enviado no campo do Bar '+(k==='sup'?'Superior':'Inferior')+'.</div>';
       return;
     }
-    if(!a.piso){
+    if(!isTx()&&!a.piso){
       msgs.innerHTML='<div class="card" style="border-left:4px solid #e0a052">⚠️ Não consegui identificar o Local do arquivo (esperado BAR SUPERIOR ou BAR INFERIOR). Seguindo como Bar '+(k==='sup'?'Superior':'Inferior')+'.</div>';
     }else msgs.innerHTML='';
     a.piso=k;BA[k]=a;statusArq(k);
-    if(BA.sup&&BA.inf)processar();
+    if(prontos())processar();
     else document.getElementById('ba-res').innerHTML='<p style="font-size:13px;color:var(--muted)">Aguardando a planilha do outro piso...</p>';
   }catch(e){
     console.error(e);input.value='';
@@ -6804,12 +6813,12 @@ async function up(k,input){
 }
 function processar(){
   var msgs=document.getElementById('ba-msgs'),aviso='';
-  if(BA.sup.data&&BA.inf.data&&BA.sup.data!==BA.inf.data){
+  if(!isTx()&&BA.sup.data&&BA.inf.data&&BA.sup.data!==BA.inf.data){
     aviso+='<div class="card" style="border-left:4px solid #e0a052">⚠️ As datas são diferentes: Superior '+BA.sup.data.split('-').reverse().join('/')+' · Inferior '+BA.inf.data.split('-').reverse().join('/')+'. Confira antes de subir.</div>';
   }
-  var res=converter([BA.sup,BA.inf],BA.mapa);
+  var res=converter(arqs(),BA.mapa);
   BA.res=res;
-  [BA.sup,BA.inf].filter(function(a){return a.resumoMl!=null;}).forEach(function(a){
+  arqs().filter(function(a){return a.resumoMl!=null;}).forEach(function(a){
     var s=a.linhas.reduce(function(t,l){return t+(l.controle==='ML'?l.totFile:0);},0);
     if(Math.abs(s-a.resumoMl)>1)aviso+='<div class="card" style="border-left:4px solid #e0a052">⚠️ '+esc(a.local)+': soma dos produtos ('+fmt(s,0)+' ml) difere do total da aba Resumo ('+fmt(a.resumoMl,0)+' ml).</div>';
   });
@@ -6819,7 +6828,7 @@ function processar(){
   desenhar(res);
 }
 function desenhar(res){
-  var data=(BA.sup.data||BA.inf.data||'').split('-').reverse().join('/');
+  var data=(BA.sup.data||(BA.inf&&BA.inf.data)||'').split('-').reverse().join('/');
   var h='<div class="card"><div class="card-title">✅ Gabarito pronto'+(data?' · '+data:'')+'</div>'+
    '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">'+
    '<div class="card" style="flex:1;min-width:110px;text-align:center"><div style="font-size:22px;font-weight:800">'+res.linhas.length+'</div><div style="font-size:11px">códigos únicos</div></div>'+
@@ -6855,7 +6864,7 @@ async function salvarCod(i){
     if(!confirm('Gravar '+p.produto+' → código '+v+'?'))return;
   }
   var e={produto_contagem:p.produto,categoria_app:p.categoria,controle:p.controle,ml_por_garrafa:p.mlpg||0,cod_allfood:v,descricao_allfood:desc,classe:cat.classe,sub_classe:cat.sub,descricao_assumida:!cat.tem};
-  try{await db.ref('/allfood_bar_mapa/'+bkey(p.produto)).set(e);showToast('✅ Código salvo no mapa');}
+  try{await db.ref(mapaPath()+'/'+bkey(p.produto)).set(e);showToast('✅ Código salvo no mapa');}
   catch(err){showToast('❌ Erro ao salvar: '+err.message,5000);}
 }
 async function importMapa(input){
@@ -6872,7 +6881,7 @@ async function importMapa(input){
     });
     if(!n){showToast('❌ Nenhum produto com código no arquivo',5000);return;}
     if(!confirm('Importar '+n+' produtos para o mapa? Itens com o mesmo nome serão atualizados.'))return;
-    await db.ref('/allfood_bar_mapa').update(upd);
+    await db.ref(mapaPath()).update(upd);
     showToast('✅ '+n+' produtos importados no mapa',4000);
   }catch(e){showToast('❌ JSON inválido: '+e.message,5000);}
 }
@@ -6900,20 +6909,26 @@ function montarWB(res,soAllfood){
 }
 function download(soAllfood){
   if(!BA.res){showToast('Suba as duas planilhas primeiro');return;}
-  var dt=(BA.sup.data||BA.inf.data||'').split('-');
+  var dt=(BA.sup.data||(BA.inf&&BA.inf.data)||'').split('-');
   var dm=dt.length===3?dt[2]+'-'+dt[1]:'';
-  var nome='Gabarito_Upload_Allfood_Bar_'+dm+(soAllfood?'_so-Allfood':'')+'.xlsx';
+  var nome='Gabarito_Upload_Allfood_Bar'+(isTx()?'_Texas_':'_')+dm+(soAllfood?'_so-Allfood':'')+'.xlsx';
   XLSX.writeFile(montarWB(BA.res,soAllfood),nome);
   showToast('✅ '+nome+' baixado',3500);
 }
+function ajustarUI(){
+  var tx=isTx();
+  var l=document.getElementById('ba-lbl-sup');if(l)l.textContent=tx?'Bar do Texas':'Bar Superior';
+  var f=document.getElementById('ba-fld-inf');if(f)f.style.display=tx?'none':'';
+  var p=document.getElementById('ba-intro');if(p)p.innerHTML=tx?'Suba a planilha da contagem do <b>Bar do Texas</b>. O app converte para o gabarito do Allfood.':'Suba a planilha do <b>Bar Superior</b> e a do <b>Bar Inferior</b>. O app soma os dois pisos e gera o gabarito para subir no Allfood.';
+}
 function abrir(){
-  ligarMapa();
+  ligarMapa();ajustarUI();
   showScreen('barallfood');
 }
 function sync(){
   var b=document.getElementById('btn-bar-allfood');if(!b)return;
   var cali=false;try{cali=getUnidadeAtual()==='Cali Cravings';}catch(e){}
-  b.style.display=cali?'':'none';
+  b.style.display='';
 }
 function iniciar(){
   document.body.insertAdjacentHTML('beforeend',html());
