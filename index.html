@@ -863,7 +863,7 @@ body.tema-texas .hdr,body.desk.tema-texas #side{background:var(--verde)}
     <h3>Enviar ao estoque</h3>
     <p id="envest-desc" style="font-size:13px"></p>
     <div class="fld"><label>Estoque de destino (app de transferências)</label>
-      <select id="envest-sel" onchange="envPrever()"><option value="">Selecione</option><option>MASHA ADM</option><option>MASHA PIER</option><option>LINHA</option><option>LINHA TEXAS</option><option>BAR</option><option>CALI CAFÉ</option></select></div>
+      <select id="envest-sel" onchange="envPrever()"><option value="">Selecione</option><option>MASHA ADM</option><option>MASHA PIER</option><option>LINHA</option><option>LINHA TEXAS</option><option>BAR CALI</option><option>BAR TEXAS</option><option>CALI CAFÉ</option></select></div>
     <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:10px 0"><input type="checkbox" id="envest-zerar" onchange="envPrever()" style="margin-top:3px"> <span>Zerar os produtos do estoque que não foram contados nesta contagem</span></label>
     <div id="envest-prev" style="font-size:13px;background:rgba(0,0,0,.05);border-radius:8px;padding:10px;min-height:40px">Selecione o estoque.</div>
     <p style="font-size:11px;opacity:.7;margin-top:8px">Os saldos substituem os atuais. Antes de gravar é feito um backup automático do estoque.</p>
@@ -5083,7 +5083,7 @@ async function loadAdmin(){
   }catch{con.innerHTML='<p style="color:var(--muted);text-align:center;padding:32px">❌ Erro ao carregar.</p>';}
 }
 
-const EST_MAP_INV={'MASHA ADM':'MASHA ADM','MASHA PIER':'MASHA PIER','MASHA PIER COZINHA':'MASHA PIER','MASHA PIER BAR':'MASHA PIER','LINHA COZINHA & BAR':'LINHA','CALI CAFÉ':'CALI CAFÉ','TEXAS LINHA COZINHA & BAR':'LINHA TEXAS','TEXAS BAR':'BAR'};
+const EST_MAP_INV={'MASHA ADM':'MASHA ADM','MASHA PIER':'MASHA PIER','MASHA PIER COZINHA':'MASHA PIER','MASHA PIER BAR':'MASHA PIER','LINHA COZINHA & BAR':'LINHA','CALI CAFÉ':'CALI CAFÉ','TEXAS LINHA COZINHA & BAR':'LINHA TEXAS','TEXAS BAR':'BAR TEXAS'};
 async function abrirEnvioEstoque(idx){
   const key=window._adminKeys[idx]; if(!key) return;
   showToast('⏳ Preparando...',4000);
